@@ -37,7 +37,7 @@ document.addEventListener("visibilitychange",()=>{if(!document.hidden&&client&&!
 
 function gotState(o){
   if(G&&!(o.rev>G.rev||(o.rev===G.rev&&o.by>G.by)))return;
-  const was=G; G=o; missing=false; remember();
+  const was=G; G=o; missing=false; if(was&&(o.resets||0)>(was.resets||0))store("bm-used",[]); remember();
   deadline=Date.now()+o.left;
   if(was&&o.phase==="play"&&was.phase==="play"&&o.log.length>was.log.length)beep(o.log.at(-1).ok?880:260);
   if(was&&o.phase==="last"&&was.phase==="play"){beep(180,.7);navigator.vibrate?.(400)}
@@ -109,12 +109,12 @@ const shareBox=()=>`<div class="two"><button class="alt" data-a="copy">${notice|
 const squads=()=>G.teams.map(t=>`<div class="squad" style="--c:${COLORS[t]}"><b>${NAMES[t]}</b><span class="soft">${members(t).map(id=>esc(P[id].name)+(id===me?" (אני)":"")).join(", ")||"עדיין אין שחקנים"}</span>${mine?.team===t?"":`<button data-a="team" data-v="${t}">הצטרפות ל${NAMES[t]}</button>`}</div>`).join("");
 
 const VIEWS={
-home:()=>`<div class="wrap"><div class="grow"></div><header><h1>במילים אחרות</h1><p class="soft">מסבירים, מנחשים, ולא אומרים את המילה. כל אחד מהבית שלו, יחד בשיחת וידאו.</p></header><div class="grow"></div><div><button class="main" data-a="create">פתיחת חדר</button><p style="height:10px"></p><a class="alt" href="local.html">משחק בטלפון אחד</a></div></div>`,
+home:()=>`<div class="wrap"><div class="grow"></div><header><h1>במילים אחרות</h1><p class="soft">מסבירים, מנחשים, ולא אומרים את המילה. כל אחד מהבית שלו, יחד בשיחת וידאו.</p></header><div class="grow"></div><div><button class="main" data-a="create">פתיחת חדר</button><p style="height:10px"></p><a class="alt" href="local.html">משחק בטלפון אחד</a><button class="ghost" data-a="resetwords">${wordsReset||"איפוס המילים שכבר הופיעו"}</button></div></div>`,
 wait:()=>`<div class="wrap"><div class="grow"></div>${missing?`<h2>החדר לא נמצא</h2><p class="soft">אולי הקישור חלקי, או שהמשחק כבר נסגר.</p><a class="main link" href="./index.html">פתיחת חדר חדש</a>`:`<h2>נכנסים לחדר…</h2>`}<div class="grow"></div></div>`,
 name:()=>`<div class="wrap"><div class="grow"></div><h2>איך קוראים לך?</h2><form id="nf" style="display:grid;gap:14px"><input class="field" name="n" maxlength="18" required autocomplete="nickname" aria-label="השם שלך" value="${esc(load("bm-name",""))}"><button class="main">כניסה לחדר</button></form><div class="grow"></div></div>`,
 lobby:()=>{const short=G.teams.filter(t=>members(t).length<2);return `<div class="wrap"><section><h2>מזמינים חברים</h2><p class="soft" style="margin:8px 0 14px">שולחים את הקישור ונכנסים יחד לשיחת וידאו.</p>${shareBox()}<p class="code" style="margin-top:8px">${esc(link())}</p></section>
 <section><h3>קבוצות</h3>${squads()}<div>${G.teams.length<4?`<button class="ghost" data-a="add">הוספת קבוצה</button>`:""}${G.teams.length>2?`<button class="ghost" data-a="del">הסרת קבוצה</button>`:""}</div></section>
-<section><h3>אילו מילים?</h3><div class="packs">${Object.entries(PACKS).map(([k,p])=>`<button data-a="pack" data-v="${k}" aria-pressed="${G.packs.includes(k)}"><b>${p.name}</b><span>${p.note}</span></button>`).join("")}</div></section>
+<section><h3>אילו מילים?</h3><div class="packs">${Object.entries(PACKS).map(([k,p])=>`<button data-a="pack" data-v="${k}" aria-pressed="${G.packs.includes(k)}"><b>${p.name}</b><span>${p.note}</span></button>`).join("")}</div><button class="ghost" style="padding:0" data-a="resetwords">${wordsReset||"איפוס המילים שכבר הופיעו"}</button></section>
 <section><h3>זמן לתור</h3>${seg("seconds",[[30,"30 שניות"],[60,"דקה"],[90,"דקה וחצי"]])}</section>
 <section><h3>משחקים עד</h3>${seg("target",[[20,"20"],[30,"30"],[50,"50"]])}</section>
 <section><h3>דילוג על מילה</h3>${seg("penalty",[[true,"מוריד נקודה"],[false,"בחינם"]])}</section>
@@ -127,7 +127,7 @@ last:()=>control()?`<div class="wrap"><section><p class="soft">נגמר הזמן
 review:()=>{const c=control();return `<div class="wrap"><section><p class="soft">${NAMES[team()]} בתור הזה</p><h2 class="name">${pts(points())}</h2><p>המילה האחרונה: ${esc(G.word)}${G.bonus===null?"":`, נקודה ל${NAMES[G.bonus]}`}</p></section><section class="grow"><p class="soft">${!G.log.length?"לא נוחשו מילים בתור הזה.":c?"טעיתם? נגיעה במילה משנה את התוצאה.":""}</p><ul class="review">${G.log.map((x,i)=>`<li><button ${c?`data-a="flip" data-v="${i}"`:"disabled style='opacity:1'"} class="${x.ok?"":"off"}"><span>${esc(x.w)}</span><span>${x.ok?"ניחשו":"דילוג"}</span></button></li>`).join("")}</ul></section>${c?`<button class="main" data-a="finish">אישור הניקוד</button>`:`<p class="soft">מחכים לאישור של ${esc(nameOf(G.explainer))}</p>`}</div>`},
 win:()=>{const w=G.teams.reduce((a,b)=>(G.scores[b]||0)>(G.scores[a]||0)?b:a);return `<div class="wrap" style="--team:${COLORS[w]}"><div class="grow"></div><section><p class="soft">והניצחון הולך אל</p><h1 class="name">${NAMES[w]}</h1></section><section>${board()}</section><div class="grow"></div><div><button class="main" data-a="begin">משחק נוסף</button><button class="ghost" data-a="quit">חזרה ללובי</button></div></div>`}
 };
-let shown="";
+let shown="", wordsReset="";
 function view(){
   if(!room)return "home"; if(!G)return "wait"; if(!mine)return "name";
   if(G.phase!=="lobby"&&!G.teams.includes(mine.team))return "pick";
@@ -148,6 +148,7 @@ addEventListener("resize",refit);document.fonts?.ready.then(refit);document.font
 const ACT={
  create(){room=rnd(12);history.replaceState(null,"","#"+room);G={rev:1,by:me,phase:"lobby",teams:[0,1],seconds:60,target:30,penalty:true,packs:["easy","hard"],left:0,paused:false,used:load("bm-used",[]).map(w=>IDX.get(w)).filter(i=>i!==undefined)};newGame(G);remember();render();connect()},
  async copy(){try{await navigator.clipboard.writeText(link());notice="הקישור הועתק"}catch{prompt("הקישור לחדר:",link());return} render();setTimeout(()=>{notice="";render()},2000)},
+ resetwords(){if(!confirm("לאפס? מילים שכבר הופיעו יוכלו להופיע שוב."))return;if(G){if(!live||!client?.connected)return;store("bm-used",[]);change(g=>{g.used=[];g.resets=(g.resets||0)+1})}else store("bm-used",[]);wordsReset="המילים אופסו";render();setTimeout(()=>{wordsReset="";render()},2500)},
  team(v){mine.team=+v;store("bm-mine-"+room,mine);announce();render()},
  add(){change(g=>{g.teams.push([0,1,2,3].find(t=>!g.teams.includes(t)))})},
  del(){change(g=>{g.teams.pop()})},

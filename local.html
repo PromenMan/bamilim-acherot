@@ -89,7 +89,7 @@ function freshText(){const n=allWords().filter(w=>!used.has(w)).length;return `$
 const VIEWS={
 setup:()=>`<div class="wrap"><header><h1>במילים אחרות</h1><p class="soft">מסבירים, מנחשים, ולא אומרים את המילה.</p><a class="ghost" style="padding:0" href="index.html">למשחק אונליין, כל אחד מהבית</a></header>
 <section><h3>מי משחק?</h3>${S.teams.map((t,i)=>`<div class="team" style="--c:${t.c}"><span class="dot"></span><input data-i="${i}" value="${esc(t.name)}" maxlength="18" aria-label="שם קבוצה ${i+1}">${S.teams.length>2?`<button class="x" data-a="del" data-v="${i}" aria-label="הסרת ${esc(t.name)}">×</button>`:""}</div>`).join("")}${S.teams.length<6?`<button class="ghost" data-a="add">הוספת קבוצה</button>`:""}</section>
-<section><h3>אילו מילים?</h3><div class="packs">${Object.entries(PACKS).map(([k,p])=>`<button data-a="pack" data-v="${k}" aria-pressed="${S.packs.includes(k)}"><b>${p.name}</b><span>${p.note}</span></button>`).join("")}</div><p class="soft" style="margin-top:8px">${freshText()}</p></section>
+<section><h3>אילו מילים?</h3><div class="packs">${Object.entries(PACKS).map(([k,p])=>`<button data-a="pack" data-v="${k}" aria-pressed="${S.packs.includes(k)}"><b>${p.name}</b><span>${p.note}</span></button>`).join("")}</div><p class="soft" style="margin-top:8px">${freshText()}</p><button class="ghost" style="padding:0" data-a="resetwords">איפוס המילים שכבר הופיעו</button></section>
 <section><h3>זמן לתור</h3>${seg("seconds",[[30,"30 שניות"],[60,"דקה"],[90,"דקה וחצי"]])}</section>
 <section><h3>משחקים עד</h3>${seg("target",[[20,"20"],[30,"30"],[50,"50"]])}</section>
 <section><h3>דילוג על מילה</h3>${seg("penalty",[[true,"מוריד נקודה"],[false,"בחינם"]])}</section>
@@ -107,6 +107,7 @@ function render(){
 const reset=()=>{S.teams.forEach(t=>t.score=0);S.turn=0;S.log=[];S.word=null;S.bonus=null};
 const ACT={
  add(){const i=COLORS.findIndex(c=>!S.teams.some(t=>t.c===c));S.teams.push({name:NAMES[i],c:COLORS[i],score:0});redraw()},
+ resetwords(){if(confirm("לאפס? מילים שכבר הופיעו יוכלו להופיע שוב.")){used.clear();store("bm-used",[]);redraw()}},
  del(v){S.teams.splice(+v,1);redraw()},
  pack(v){const on=S.packs.includes(v);if(on&&S.packs.length===1)return;S.packs=on?S.packs.filter(x=>x!==v):[...S.packs,v];redraw()},
  set(v,k){S[k]=k==="penalty"?v==="true":+v;redraw()},
