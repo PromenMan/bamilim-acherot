@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1c1930">
+<title>במילים אחרות</title>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Assistant:wght@400;600;800&family=Karantina:wght@700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="app"></main>
+<script src="words.js"></script>
+<script>
+const app=document.getElementById("app"), $=s=>app.querySelector(s);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>"&#"+c.charCodeAt(0)+";");
+const load=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}};
+const store=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch{}};
+
+const fresh=()=>({phase:"setup",teams:[0,1].map(i=>({name:NAMES[i],c:COLORS[i],score:0})),
+  seconds:60,target:30,penalty:true,packs:["easy","hard"],turn:0,log:[],word:null,left:0,bonus:null});
+let S={...fresh(),...load("bm-game",{})}, used=new Set(load("bm-used",[]));
+let paused=true, ticker, deadline, lockUntil=0, audio, wake, lastSec;
+const save=()=>store("bm-game",S);
+const active=()=>S.teams[S.turn%S.teams.length];
+const allWords=()=>[...new Set(S.packs.flatMap(k=>PACKS[k].words))];
+const go=p=>{S.phase=p;save();render();scrollTo(0,0)};
+
+// מילה חוזרת רק אחרי שכל המילים בחבילות שנבחרו הופיעו
+function draw(){
+  const all=allWords(); let pool=all.filter(w=>!used.has(w));
+  if(!pool.length){ all.forEach(w=>used.delete(w)); const now=new Set(S.log.map(x=>x.w)); pool=all.filter(w=>!now.has(w)&&w!==S.word); if(!pool.length)pool=all; }
+  S.word=pool[Math.floor(Math.random()*pool.length)];
+  used.add(S.word); store("bm-used",[...used]); save();
+}
+function beep(f,d=.1){
+  try{ audio??=new (window.AudioContext||webkitAudioContext)(); audio.resume();
+    const o=audio.createOscillator(),g=audio.createGain(),t=audio.currentTime;
+    o.frequency.value=f;o.type="triangle";g.gain.setValueAtTime(.2,t);g.gain.exponentialRampToValueAtTime(.001,t+d);
+    o.connect(g).connect(audio.destination);o.start(t);o.stop(t+d);}catch{}
+}
+async function awake(on){try{ if(on){const l=await navigator.wakeLock.request("screen");if(paused)l.release();else{wake?.release();wake=l}} else{wake?.release();wake=null} }catch{}}
+
+function startTurn(){ S.log=[];S.bonus=null;S.left=S.seconds*1000;draw();S.phase="play";paused=true;render();resume();beep(660,.2);scrollTo(0,0); }
+function resume(){ paused=false;deadline=Date.now()+S.left;lastSec=null;lockUntil=Date.now()+300;clearInterval(ticker);ticker=setInterval(tick,50);awake(true);paintPlay(); }
+function pause(){ if(S.phase!=="play"||paused)return; S.left=Math.max(0,deadline-Date.now());paused=true;clearInterval(ticker);awake(false);save();paintPlay(); }
+function tick(){
+  S.left=Math.max(0,deadline-Date.now()); paintTime();
+  const sec=Math.ceil(S.left/1000);
+  if(sec!==lastSec){ if(sec<=5&&sec>0)beep(440,.07); if(sec%5===0)save(); lastSec=sec; }
+  if(!S.left){ clearInterval(ticker);paused=true;awake(false);beep(180,.7);navigator.vibrate?.(400);lockUntil=Date.now()+700;go("last"); }
+}
+function answer(ok){
+  if(S.phase!=="play"||paused||Date.now()<lockUntil)return;
+  if(deadline<=Date.now())return tick();
+  lockUntil=Date.now()+250; S.log.push({w:S.word,ok}); beep(ok?880:260); draw(); paintPlay();
+}
+function paintTime(){
+  $(".fill").style.transform=`scaleY(${S.left/(S.seconds*1000)})`;
+  $(".time").textContent=Math.ceil(S.left/1000);
+  $(".play").classList.toggle("late",!paused&&S.left<=10000);
+}
+function paintPlay(){
+  paintTime(); const w=$(".word"); w.textContent=paused?"בהפסקה":S.word; fit(w);
+  $("[data-a=pause]").textContent=paused?"המשך":"הפסקה";
+  app.querySelectorAll(".acts button").forEach(b=>b.disabled=paused);
+}
+function fit(el){
+  const box=el.parentElement,W=box.clientWidth-40,H=box.clientHeight-40; let n=Math.min(190,H*.8);
+  for(;n>30;n-=4){el.style.fontSize=n+"px"; if(el.scrollWidth<=W&&el.scrollHeight<=H)break;}
+}
+const refit=()=>{if(S.phase==="play"&&$(".word"))fit($(".word"))};
+addEventListener("resize",refit); document.fonts?.ready.then(refit); document.fonts?.addEventListener?.("loadingdone",refit);
+
+const points=()=>S.log.reduce((n,x)=>n+(x.ok?1:S.penalty?-1:0),0);
+function finish(){
+  const t=active(); t.score=Math.max(0,t.score+points());
+  if(S.bonus!==null)S.teams[S.bonus].score++;
+  S.log=[];S.bonus=null;S.word=null;S.turn++;
+  const top=Math.max(...S.teams.map(x=>x.score)), lead=S.teams.filter(x=>x.score===top);
+  go(S.turn%S.teams.length===0&&top>=S.target&&lead.length===1?"win":"ready");
+}
+const pts=n=>n===1?"נקודה אחת":n===-1?"מינוס נקודה":n<0?`מינוס ${-n} נקודות`:`${n} נקודות`;
+const board=()=>S.teams.map(t=>`<div class="score" style="--c:${t.c}"><span class="n">${esc(t.name)}</span><div class="bar"><i style="width:${Math.min(100,t.score/S.target*100)}%"></i></div><strong>${t.score}</strong></div>`).join("");
+const seg=(key,opts)=>`<div class="seg">${opts.map(([v,l])=>`<button data-a="set" data-k="${key}" data-v="${v}" aria-pressed="${S[key]===v}">${l}</button>`).join("")}</div>`;
+function freshText(){const n=allWords().filter(w=>!used.has(w)).length;return `${n} מילים שעוד לא ראיתם`}
+
+const VIEWS={
+setup:()=>`<div class="wrap"><header><h1>במילים אחרות</h1><p class="soft">מסבירים, מנחשים, ולא אומרים את המילה.</p><a class="ghost" style="padding:0" href="index.html">למשחק אונליין, כל אחד מהבית</a></header>
+<section><h3>מי משחק?</h3>${S.teams.map((t,i)=>`<div class="team" style="--c:${t.c}"><span class="dot"></span><input data-i="${i}" value="${esc(t.name)}" maxlength="18" aria-label="שם קבוצה ${i+1}">${S.teams.length>2?`<button class="x" data-a="del" data-v="${i}" aria-label="הסרת ${esc(t.name)}">×</button>`:""}</div>`).join("")}${S.teams.length<6?`<button class="ghost" data-a="add">הוספת קבוצה</button>`:""}</section>
+<section><h3>אילו מילים?</h3><div class="packs">${Object.entries(PACKS).map(([k,p])=>`<button data-a="pack" data-v="${k}" aria-pressed="${S.packs.includes(k)}"><b>${p.name}</b><span>${p.note}</span></button>`).join("")}</div><p class="soft" style="margin-top:8px">${freshText()}</p></section>
+<section><h3>זמן לתור</h3>${seg("seconds",[[30,"30 שניות"],[60,"דקה"],[90,"דקה וחצי"]])}</section>
+<section><h3>משחקים עד</h3>${seg("target",[[20,"20"],[30,"30"],[50,"50"]])}</section>
+<section><h3>דילוג על מילה</h3>${seg("penalty",[[true,"מוריד נקודה"],[false,"בחינם"]])}</section>
+<button class="main" data-a="begin">מתחילים</button></div>`,
+ready:()=>`<div class="wrap"><section>${board()}</section><div class="grow"></div><section><p class="soft">${S.turn>=S.teams.length&&S.turn%S.teams.length===0&&Math.max(...S.teams.map(t=>t.score))>=S.target?"תיקו בצמרת! סיבוב הכרעה.":"התור של"}</p><h1 class="name">${esc(active().name)}</h1><p>המסבירים מחזיקים את הטלפון. אסור להגיד את המילה, חלק ממנה או תרגום שלה.</p></section><div class="grow"></div><div><button class="main" data-a="start">התחלת התור</button><button class="ghost" data-a="quit">סיום המשחק</button></div></div>`,
+play:()=>`<div class="play"><div class="fill"></div><div class="stage"><div class="top"><div class="pill time" role="timer"></div><button class="pill" data-a="pause"></button></div><div class="card"><div class="word" aria-live="polite"></div></div><div class="acts"><button class="yes" data-a="yes">ניחשו</button><button class="no" data-a="no">דילוג</button></div></div></div>`,
+last:()=>`<div class="wrap"><section><p class="soft">נגמר הזמן. כל הקבוצות יכולות לנחש:</p><h1>${esc(S.word)}</h1></section><div class="grow"></div><section><h3>מי ניחש ראשון?</h3><div class="choices">${S.teams.map((t,i)=>`<button style="--c:${t.c}" data-a="bonus" data-v="${i}">${esc(t.name)}</button>`).join("")}<button class="none" data-a="bonus" data-v="-1">אף אחד</button></div></section></div>`,
+review:()=>`<div class="wrap"><section><p class="soft">${esc(active().name)} בתור הזה</p><h2 class="name">${pts(points())}</h2>${S.bonus!==null?`<p>מילה אחרונה: נקודה ל${S.bonus===S.turn%S.teams.length?"קבוצה הזאת":"קבוצת "+esc(S.teams[S.bonus].name)}</p>`:""}</section><section class="grow"><p class="soft">${S.log.length?"טעיתם? נגיעה במילה משנה את התוצאה.":"לא נוחשו מילים בתור הזה."}</p><ul class="review">${S.log.map((x,i)=>`<li><button data-a="flip" data-v="${i}" class="${x.ok?"":"off"}"><span>${esc(x.w)}</span><span>${x.ok?"ניחשו":"דילוג"}</span></button></li>`).join("")}</ul></section><button class="main" data-a="finish">אישור הניקוד</button></div>`,
+win:()=>{const w=S.teams.reduce((a,b)=>b.score>a.score?b:a);return `<div class="wrap" style="--team:${w.c}"><div class="grow"></div><section><p class="soft">והניצחון הולך אל</p><h1 class="name">${esc(w.name)}</h1></section><section>${board()}</section><div class="grow"></div><div><button class="main" data-a="again">משחק נוסף</button><button class="ghost" data-a="quit">שינוי הגדרות</button></div></div>`}
+};
+function render(){
+  document.documentElement.style.setProperty("--team",S.phase==="setup"?COLORS[0]:active().c);
+  app.innerHTML=VIEWS[S.phase](); if(S.phase==="play")paintPlay();
+}
+const reset=()=>{S.teams.forEach(t=>t.score=0);S.turn=0;S.log=[];S.word=null;S.bonus=null};
+const ACT={
+ add(){const i=COLORS.findIndex(c=>!S.teams.some(t=>t.c===c));S.teams.push({name:NAMES[i],c:COLORS[i],score:0});redraw()},
+ del(v){S.teams.splice(+v,1);redraw()},
+ pack(v){const on=S.packs.includes(v);if(on&&S.packs.length===1)return;S.packs=on?S.packs.filter(x=>x!==v):[...S.packs,v];redraw()},
+ set(v,k){S[k]=k==="penalty"?v==="true":+v;redraw()},
+ begin(){S.teams.forEach((t,i)=>t.name=t.name.trim()||`קבוצה ${i+1}`);reset();go("ready")},
+ start:startTurn, pause(){paused?resume():pause()}, yes(){answer(true)}, no(){answer(false)},
+ bonus(v){if(Date.now()<lockUntil)return;S.bonus=+v<0?null:+v;go("review")},
+ flip(v){S.log[v].ok=!S.log[v].ok;redraw()},
+ finish, again(){reset();go("ready")},
+ quit(){if(S.phase==="win"||S.turn===0||confirm("לסיים את המשחק? הניקוד יימחק.")){reset();go("setup")}}
+};
+function redraw(){
+  save(); const a=document.activeElement, q=a?.dataset?.a&&`[data-a="${a.dataset.a}"]`+(a.dataset.k?`[data-k="${a.dataset.k}"]`:"")+(a.dataset.v!==undefined?`[data-v="${a.dataset.v}"]`:"");
+  render(); if(q)$(q)?.focus({preventScroll:true});
+}
+app.addEventListener("click",e=>{const b=e.target.closest("[data-a]");if(b&&!b.disabled)ACT[b.dataset.a](b.dataset.v,b.dataset.k)});
+app.addEventListener("input",e=>{if(e.target.dataset.i){S.teams[e.target.dataset.i].name=e.target.value;save()}});
+addEventListener("keydown",e=>{ if(S.phase!=="play"||e.repeat)return;
+  if(e.code==="Space"||e.code==="ArrowRight"){e.preventDefault();answer(true)}
+  else if(e.code==="ArrowLeft"){e.preventDefault();answer(false)}
+  else if(e.code==="KeyP"||e.code==="Escape")ACT.pause();
+});
+document.addEventListener("visibilitychange",()=>{if(document.hidden)pause()});
+addEventListener("pagehide",pause);
+render();
+</script>
+</body>
+</html>
