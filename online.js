@@ -5,7 +5,7 @@ const esc=s=>String(s).replace(/[&<>"']/g,c=>"&#"+c.charCodeAt(0)+";");
 const load=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}};
 const store=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch{}};
 const rnd=n=>Array.from(crypto.getRandomValues(new Uint8Array(n)),b=>"abcdefghjkmnpqrstuvwxyz23456789"[b%31]).join("");
-const ALL=[...new Set(Object.values(PACKS).flatMap(p=>p.words))], IDX=new Map(ALL.map((w,i)=>[w,i]));
+const IDX=new Map(ALL.map((w,i)=>[w,i]));
 
 let me=load("bm-id",null); if(!me){me=rnd(10);store("bm-id",me)}
 let room=location.hash.slice(1), G=null, P={}, mine=null, client, key, base, live=false, missing=false;
@@ -27,17 +27,17 @@ async function connect(){
     // השרת לא שומר כלום: מבקשים את מצב המשחק מהשחקנים המחוברים
     pub("/q",{id:me});setTimeout(()=>{if(!G)pub("/q",{id:me})},2500);
     const before=G&&G.rev;
-    setTimeout(()=>{live=true;if(G&&G.rev===before)sendState();render()},1200);
+    setTimeout(()=>{live=true;if(G&&G.rev===before)sendState();if(G&&mine)shareSeen();render()},1200);
     setTimeout(()=>{if(!G){missing=true;render()}},6000);
   }));
   client.on("close",()=>{live=false;render()});
-  client.on("message",async(t,b)=>{let o;try{o=await unseal(b)}catch{return} t===base+"/q"?o.id!==me&&(mine&&announce(),G&&live&&sendState()):t===base+"/s"?gotState(o):t.startsWith(base+"/p/")&&gotPlayer(t.slice(base.length+3),o)});
+  client.on("message",async(t,b)=>{let o;try{o=await unseal(b)}catch{return} t===base+"/q"?o.id!==me&&(mine&&announce(),G&&live&&sendState()):t===base+"/u"?G&&o.resets===(G.resets||0)&&Array.isArray(o.used)&&merge(o.used):t===base+"/s"?gotState(o):t.startsWith(base+"/p/")&&gotPlayer(t.slice(base.length+3),o)});
 }
 document.addEventListener("visibilitychange",()=>{if(!document.hidden&&client&&!client.connected)client.reconnect()});
 
 function gotState(o){
   if(G&&!(o.rev>G.rev||(o.rev===G.rev&&o.by>G.by)))return;
-  const was=G; G=o; missing=false; if(was&&(o.resets||0)>(was.resets||0))store("bm-used",[]); remember();
+  const was=G; G=o; missing=false; if(was&&(o.resets||0)>(was.resets||0))store("bm-used",[]); was&&(o.resets||0)===(was.resets||0)?merge(was.used):remember();
   deadline=Date.now()+o.left;
   if(was&&o.phase==="play"&&was.phase==="play"&&o.log.length>was.log.length)beep(o.log.at(-1).ok?880:260);
   if(was&&o.phase==="last"&&was.phase==="play"){beep(180,.7);navigator.vibrate?.(400)}
@@ -53,8 +53,11 @@ function gotPlayer(id,o){
 function announce(){mine.on=true;P[me]=mine;pub("/p/"+me,mine)}
 function remember(){
   store("bm-room-"+room,{...G,savedAt:Date.now()});
-  const u=new Set(load("bm-used",[])),n=u.size;G.used.forEach(i=>ALL[i]&&u.add(ALL[i]));if(u.size!==n)store("bm-used",[...u]);
+  const u=new Set(load("bm-used",[]));G.used.forEach(i=>{if(ALL[i]){u.delete(ALL[i]);u.add(ALL[i])}});store("bm-used",[...u]);
 }
+// כל שחקן מוסיף לחדר את המילים שהוא כבר ראה
+function merge(list){const s=new Set(G.used);G.used=[...new Set(list)].filter(i=>Number.isInteger(i)&&i>=0&&!s.has(i)).concat(G.used);remember()}
+const shareSeen=()=>pub("/u",{resets:G.resets||0,used:load("bm-used",[]).map(w=>IDX.get(w)).filter(i=>i!==undefined)});
 const left=()=>G.paused||G.phase!=="play"?G.left:Math.max(0,deadline-Date.now());
 function sendState(){pub("/s",{...G,left:left()})}
 // כל שינוי במשחק עובר מכאן
@@ -73,11 +76,9 @@ const points=()=>G.log.reduce((n,x)=>n+(x.ok?1:G.penalty?-1:0),0);
 const topScore=()=>Math.max(...G.teams.map(t=>G.scores[t]||0));
 function draw(g){
   const all=[...new Set(g.packs.flatMap(k=>PACKS[k].words))].map(w=>IDX.get(w)); let used=new Set(g.used), pool=all.filter(i=>!used.has(i));
-  if(!pool.length){
-    const s=new Set(all); g.used=g.used.filter(i=>!s.has(i)); store("bm-used",load("bm-used",[]).filter(w=>!s.has(IDX.get(w))));
-    const now=new Set([...g.log.map(x=>x.w),g.word]); pool=all.filter(i=>!now.has(ALL[i]));
-  }
-  const i=pool[Math.floor(Math.random()*pool.length)]; g.word=ALL[i]; g.used.push(i);
+  // נגמרו המילים החדשות: חוזרים רק לאלה שהופיעו מזמן
+  if(!pool.length){const s=new Set(all);pool=g.used.filter(i=>s.has(i));pool=pool.slice(0,Math.ceil(pool.length/4))}
+  const i=pool[Math.floor(Math.random()*pool.length)]; g.word=ALL[i]; g.used=g.used.filter(x=>x!==i); g.used.push(i);
 }
 function beep(f,d=.1){
   try{ audio??=new (window.AudioContext||webkitAudioContext)(); audio.resume();
@@ -146,7 +147,7 @@ function refit(){const el=$(".word");if(!el)return;const b=el.parentElement,W=b.
 addEventListener("resize",refit);document.fonts?.ready.then(refit);document.fonts?.addEventListener?.("loadingdone",refit);
 
 const ACT={
- create(){room=rnd(12);history.replaceState(null,"","#"+room);G={rev:1,by:me,phase:"lobby",teams:[0,1],seconds:60,target:30,penalty:true,packs:["easy","hard"],left:0,paused:false,used:load("bm-used",[]).map(w=>IDX.get(w)).filter(i=>i!==undefined)};newGame(G);remember();render();connect()},
+ create(){room=rnd(12);history.replaceState(null,"","#"+room);G={rev:1,by:me,phase:"lobby",teams:[0,1],seconds:60,target:30,penalty:true,packs:["easy","hard","israel"],left:0,paused:false,used:load("bm-used",[]).map(w=>IDX.get(w)).filter(i=>i!==undefined)};newGame(G);remember();render();connect()},
  async copy(){try{await navigator.clipboard.writeText(link());notice="הקישור הועתק"}catch{prompt("הקישור לחדר:",link());return} render();setTimeout(()=>{notice="";render()},2000)},
  resetwords(){if(!confirm("לאפס? מילים שכבר הופיעו יוכלו להופיע שוב."))return;if(G){if(!live||!client?.connected)return;store("bm-used",[]);change(g=>{g.used=[];g.resets=(g.resets||0)+1})}else store("bm-used",[]);wordsReset="המילים אופסו";render();setTimeout(()=>{wordsReset="";render()},2500)},
  team(v){mine.team=+v;store("bm-mine-"+room,mine);announce();render()},
@@ -169,7 +170,7 @@ const ACT={
 app.addEventListener("click",e=>{const b=e.target.closest("[data-a]");if(b&&!b.disabled)ACT[b.dataset.a](b.dataset.v,b.dataset.k)});
 app.addEventListener("submit",e=>{e.preventDefault();const name=new FormData(e.target).get("n").trim();if(!name)return;store("bm-name",name);
   const n=G.teams.map(t=>members(t).length);
-  mine={name,team:G.teams[n.indexOf(Math.min(...n))],joined:Date.now(),on:true};store("bm-mine-"+room,mine);announce();render()});
+  mine={name,team:G.teams[n.indexOf(Math.min(...n))],joined:Date.now(),on:true};store("bm-mine-"+room,mine);announce();shareSeen();render()});
 addEventListener("keydown",e=>{if(!G||view()!=="play"||e.repeat)return;
   if(e.code==="Space"||e.code==="ArrowRight"){e.preventDefault();answer(true)}else if(e.code==="ArrowLeft"){e.preventDefault();answer(false)}});
 // מונעים כיבוי מסך בזמן משחק

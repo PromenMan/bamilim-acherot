@@ -11,7 +11,7 @@
 </head>
 <body>
 <main id="app"></main>
-<script src="words.js"></script>
+<script src="words.js?v=3"></script>
 <script>
 const app=document.getElementById("app"), $=s=>app.querySelector(s);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>"&#"+c.charCodeAt(0)+";");
@@ -19,7 +19,7 @@ const load=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch{retur
 const store=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch{}};
 
 const fresh=()=>({phase:"setup",teams:[0,1].map(i=>({name:NAMES[i],c:COLORS[i],score:0})),
-  seconds:60,target:30,penalty:true,packs:["easy","hard"],turn:0,log:[],word:null,left:0,bonus:null});
+  seconds:60,target:30,penalty:true,packs:["easy","hard","israel"],turn:0,log:[],word:null,left:0,bonus:null});
 let S={...fresh(),...load("bm-game",{})}, used=new Set(load("bm-used",[]));
 let paused=true, ticker, deadline, lockUntil=0, audio, wake, lastSec;
 const save=()=>store("bm-game",S);
@@ -30,9 +30,9 @@ const go=p=>{S.phase=p;save();render();scrollTo(0,0)};
 // מילה חוזרת רק אחרי שכל המילים בחבילות שנבחרו הופיעו
 function draw(){
   const all=allWords(); let pool=all.filter(w=>!used.has(w));
-  if(!pool.length){ all.forEach(w=>used.delete(w)); const now=new Set(S.log.map(x=>x.w)); pool=all.filter(w=>!now.has(w)&&w!==S.word); if(!pool.length)pool=all; }
+  if(!pool.length){ const s=new Set(all); pool=[...used].filter(w=>s.has(w)); pool=pool.slice(0,Math.ceil(pool.length/4)); }
   S.word=pool[Math.floor(Math.random()*pool.length)];
-  used.add(S.word); store("bm-used",[...used]); save();
+  used.delete(S.word); used.add(S.word); store("bm-used",[...used]); save();
 }
 function beep(f,d=.1){
   try{ audio??=new (window.AudioContext||webkitAudioContext)(); audio.resume();
